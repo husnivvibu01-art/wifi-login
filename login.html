@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>WiFi Husni — Login</title>
+<style>
+  :root{--bg:#0f1724;--card:#0b1220;--accent:#ffcd34;--muted:#9aa4b2;--danger:#ff4d4f}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#071021 0%, #081229 60%);color:#eef2f7;font-family:Inter,system-ui,Arial}
+  .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{width:360px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.09));border-radius:12px;padding:20px;box-shadow:0 8px 30px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.03)}
+  h1{margin:0 0 6px;font-size:20px}
+  p.lead{margin:0 0 18px;color:var(--muted);font-size:13px}
+  label{display:block;font-size:12px;margin-top:10px;color:var(--muted)}
+  input[type="text"],input[type="password"]{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);color:inherit;font-size:14px;box-sizing:border-box;}
+  .btn{margin-top:16px;width:100%;padding:10px;border-radius:10px;border:0;background:linear-gradient(90deg,var(--accent),#ffa600);color:#101010;font-weight:600;cursor:pointer;font-size:15px;}
+  .note{margin-top:12px;font-size:12px;color:var(--muted);text-align:center}
+  .result{display:none;padding:18px;border-radius:10px;margin-top:14px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);}
+  .result dt{font-weight:600;margin-top:8px}
+  .wrong{color:var(--danger);font-weight:700}
+  .ok{color:#00d084;font-weight:700}
+  .logo{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+  .wifi-icon{width:46px;height:46px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#ff9b00);display:flex;align-items:center;justify-content:center;color:#111;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,0.4)}
+  .ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);padding:8px;border-radius:8px;cursor:pointer;width:100%;margin-top:8px}
+  footer{margin-top:12px;text-align:center;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="loginCard">
+      <div class="logo">
+        <div class="wifi-icon">H</div>
+        <div>
+          <h1>WiFi Husni</h1>
+          <div class="small">Sambung ke jaringan Husni — login dulu bro</div>
+        </div>
+      </div>
+
+      <p class="lead">Masukin username & password biar bisa lanjut. Kalau asal-asalan, bakal tulis "SALAH".</p>
+
+      <form id="loginForm" onsubmit="return false;">
+        <label for="user">Username</label>
+        <input id="user" type="text" placeholder="contoh: husni" required autocomplete="off">
+
+        <label for="pass">Password</label>
+        <input id="pass" type="password" placeholder="masukin password" required autocomplete="off">
+
+        <button class="btn" id="btnSubmit">Connect</button>
+      </form>
+
+      <div class="note">Halaman ini cuma simulasi — gak ngirim data ke server manapun. Buat akun lewat <a href="buat.html" style="color:var(--accent)">buat.html</a>.</div>
+
+      <div class="result" id="resultBox" aria-hidden="true">
+        <div id="statusText" style="font-size:14px;margin-bottom:6px"></div>
+        <dl>
+          <dt>Username:</dt>
+          <dd id="showUser"></dd>
+          <dt>Password:</dt>
+          <dd id="showPass"></dd>
+        </dl>
+        <button class="ghost" id="tryAgain">Coba Lagi</button>
+      </div>
+
+      <footer>Husni's Hotspot • 2025</footer>
+    </div>
+  </div>
+
+<script>
+/* Storage keys */
+const USERS_KEY = 'husni_users';
+const LOG_KEY = 'husni_attempts';
+
+/* util */
+function nowISO(){ return new Date().toISOString(); }
+function loadJSON(key){ try{ return JSON.parse(localStorage.getItem(key) || 'null') || []; }catch(e){ return []; } }
+function saveJSON(key,val){ localStorage.setItem(key, JSON.stringify(val)); }
+function escapeHtml(s){ return String(s||'').replace(/[&<>"'`=\/]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','/':'&#47;','`':'&#96;','=':'&#61;'})[ch]); }
+
+/* default fallback user kalau belum ada */
+const defaultUsers = [{username:'husni', password:'kepo123'}];
+
+/* elements */
+const btn = document.getElementById('btnSubmit');
+const resultBox = document.getElementById('resultBox');
+const statusText = document.getElementById('statusText');
+const showUser = document.getElementById('showUser');
+const showPass = document.getElementById('showPass');
+const tryAgain = document.getElementById('tryAgain');
+
+function logAttempt(username, password, ok){
+  const logs = loadJSON(LOG_KEY);
+  logs.unshift({time: nowISO(), username, password, success: !!ok});
+  // cap log length to avoid infinite growth
+  if(logs.length > 500) logs.length = 500;
+  saveJSON(LOG_KEY, logs);
+}
+
+btn.addEventListener('click', ()=> {
+  const u = document.getElementById('user').value.trim();
+  const p = document.getElementById('pass').value;
+  if(!u || !p){ flash('Isi dulu dong 😅'); return; }
+
+  btn.disabled = true; btn.textContent = 'Checking...';
+  setTimeout(()=> {
+    btn.disabled = false; btn.textContent = 'Connect';
+
+    const stored = loadJSON(USERS_KEY);
+    const pool = (stored && stored.length) ? stored : defaultUsers;
+    const found = pool.find(x => x.username === u && x.password === p);
+
+    if(found){
+      // success: log, sessionStorage, redirect
+      logAttempt(u,p,true);
+      sessionStorage.setItem('login_user', u);
+      sessionStorage.setItem('login_pass', p);
+      // show quick success then redirect
+      statusText.innerHTML = `<span class="ok">TERHUBUNG ✅ — redirect...</span>`;
+      resultBox.style.display = 'block';
+      showUser.textContent = escapeHtml(u);
+      showPass.textContent = '••••••';
+      setTimeout(()=> {
+        // redirect with querystring so username.html can also read it
+        window.location.href = `username.html?user=${encodeURIComponent(u)}&pass=${encodeURIComponent(p)}`;
+      }, 700);
+    } else {
+      // fail: log + show
+      logAttempt(u,p,false);
+      statusText.innerHTML = `<span class="wrong">SALAH — kredensial tidak cocok</span>`;
+      resultBox.style.display = 'block';
+      showUser.textContent = escapeHtml(u || '(kosong)');
+      showPass.textContent = escapeHtml(p || '(kosong)');
+      console.log('Attempt logged', {username:u, password:p, time: nowISO()});
+    }
+  }, 550);
+});
+
+tryAgain.addEventListener('click', ()=> {
+  resultBox.style.display = 'none';
+  document.getElementById('user').value = '';
+  document.getElementById('pass').value = '';
+  document.getElementById('user').focus();
+});
+
+function flash(txt){
+  const old = btn.textContent;
+  btn.textContent = txt;
+  btn.disabled = true;
+  setTimeout(()=> { btn.textContent = old; btn.disabled = false; }, 900);
+}
+</script>
+</body>
+</html>

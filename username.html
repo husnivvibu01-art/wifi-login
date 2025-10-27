@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>WiFi Husni — Hasil & Log</title>
+<style>
+  :root{--bg:#071226;--card:#0b1220;--accent:#ffcd34;--muted:#9aa4b2;--danger:#ff4d4f}
+  body{margin:0;background:linear-gradient(180deg,#041022,#071226);color:#eef2f7;font-family:Inter,system-ui,Arial}
+  .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .card{width:760px;background:rgba(255,255,255,0.02);border-radius:12px;padding:20px;border:1px solid rgba(255,255,255,0.03);box-shadow:0 10px 40px rgba(2,6,23,0.6)}
+  h1{margin:0;font-size:20px}
+  .muted{color:var(--muted);font-size:13px;margin-top:6px}
+  dl{margin-top:14px;display:flex;gap:20px}
+  dt{width:120px;color:var(--muted)}
+  dd{flex:1;padding:10px;border-radius:8px;background:rgba(255,255,255,0.02);font-weight:600}
+  .status{margin-top:14px;padding:12px;border-radius:8px;font-weight:800;text-align:center}
+  .wrong{background:rgba(255,0,0,0.06);color:var(--danger);border:1px solid rgba(255,0,0,0.08)}
+  .ok{background:rgba(0,208,132,0.06);color:#00d084;border:1px solid rgba(0,208,132,0.08)}
+  table{width:100%;border-collapse:collapse;margin-top:14px}
+  th,td{padding:8px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+  .actions{display:flex;gap:8px;margin-top:12px}
+  .ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:6px;cursor:pointer;color:var(--muted)}
+  .filter{margin-top:8px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Hasil Login & Log Percobaan</h1>
+      <div class="muted">Menampilkan input terakhir + histori percobaan login.</div>
+
+      <dl>
+        <div>
+          <dt>Username</dt>
+          <dd id="u">—</dd>
+        </div>
+        <div>
+          <dt>Password</dt>
+          <dd id="p">—</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd id="s">—</dd>
+        </div>
+      </dl>
+
+      <div class="actions">
+        <button class="ghost" id="btnCopy">Salin Terakhir</button>
+        <button class="ghost" id="btnExportLog">Export Log CSV</button>
+        <button class="ghost" id="btnClearLog">Hapus Log</button>
+        <button class="ghost" id="backLogin">Kembali ke Login</button>
+      </div>
+
+      <div class="filter">Filter: <select id="filt"><option value="all">Semua</option><option value="ok">Terhubung</option><option value="fail">Gagal</option></select></div>
+
+      <table id="tbl">
+        <thead><tr><th>#</th><th>Waktu (ISO)</th><th>Username</th><th>Password</th><th>Hasil</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="muted" style="margin-top:8px">Note: Log tersimpan di browser ini (localStorage key <code>husni_attempts</code>).</div>
+    </div>
+  </div>
+
+<script>
+const LOG_KEY = 'husni_attempts';
+function loadJSON(key){ try{ return JSON.parse(localStorage.getItem(key) || 'null') || []; }catch(e){ return []; } }
+function saveJSON(key,val){ localStorage.setItem(key, JSON.stringify(val)); }
+function escapeHtml(s){ return String(s||'').replace(/[&<>"'`=\/]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','/':'&#47;','`':'&#96;','=':'&#61;'})[ch]); }
+
+function getQS(){ const qs={}; location.search.replace(/^\?/,'').split('&').filter(Boolean).forEach(p=>{ const [k,v]=p.split('='); qs[decodeURIComponent(k)] = decodeURIComponent(v||''); }); return qs; }
+
+const qs = getQS();
+const user = qs.user ?? sessionStorage.getItem('login_user') ?? '';
+const pass = qs.pass ?? sessionStorage.getItem('login_pass') ?? '';
+document.getElementById('u').textContent = user ? escapeHtml(user) : '(kosong)';
+document.getElementById('p').textContent = pass ? escapeHtml(pass) : '(kosong)';
+
+const logs = loadJSON(LOG_KEY);
+let latestStatus = '—';
+if(user || pass){
+  // find last matching attempt
+  const last = logs.find(l => (l.username === user && l.password === pass));
+  if(last) latestStatus = last.success ? 'TERHUBUNG' : 'SALAH';
+}
+document.getElementById('s').textContent = latestStatus;
+document.getElementById('btnCopy').addEventListener('click', ()=> {
+  const txt = `username: ${user}\npassword: ${pass}\nstatus: ${latestStatus}`;
+  navigator.clipboard?.writeText(txt).then(()=> {
+    const old = document.getElementById('btnCopy').textContent;
+    document.getElementById('btnCopy').textContent = 'Tersalin!';
+    setTimeout(()=> document.getElementById('btnCopy').textContent = old, 900);
+  }).catch(()=> alert('Gagal salin.'));
+});
+
+function render(filter='all'){
+  const tbody = document.querySelector('#tbl tbody');
+  const arr = loadJSON(LOG_KEY);
+  tbody.innerHTML = '';
+  const filtered = arr.filter(row => {
+    if(filter === 'all') return true;
+    if(filter === 'ok') return row.success === true;
+    if(filter === 'fail') return row.success === false;
+    return true;
+  });
+  if(filtered.length === 0){
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Belum ada log.</td></tr>';
+    return;
+  }
+  filtered.forEach((r,i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${i+1}</td>
+      <td>${escapeHtml(r.time)}</td>
+      <td>${escapeHtml(r.username)}</td>
+      <td>${escapeHtml(r.password)}</td>
+      <td>${r.success ? '<strong style="color:#00d084">TERHUBUNG</strong>' : '<strong style="color:var(--danger)">SALAH</strong>'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('filt').addEventListener('change', (e)=> render(e.target.value));
+render();
+
+document.getElementById('btnExportLog').addEventListener('click', ()=> {
+  const arr = loadJSON(LOG_KEY);
+  if(arr.length === 0){ alert('Belum ada log.'); return; }
+  const csv = ['time,username,password,success', ...arr.map(r=>`${r.time},${r.username.replace(/,/g,'')},${r.password.replace(/,/g,'')},${r.success}`)].join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'husni_attempts.csv'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('btnClearLog').addEventListener('click', ()=> {
+  if(confirm('Hapus semua log percobaan?')){ localStorage.removeItem(LOG_KEY); render(); alert('Log dihapus.'); }
+});
+document.getElementById('backLogin').addEventListener('click', ()=> window.open('wifi-husni.html','_self'));
+</script>
+</body>
+</html>
